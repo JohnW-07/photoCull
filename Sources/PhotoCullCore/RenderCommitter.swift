@@ -3,14 +3,14 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// One photo to render: its look, when already measured (the grid's preview) its own stats, and where the copy goes.
+/// One photo to render: its look, when already measured (the grid's preview) its own colors, and where the copy goes.
 public struct RenderJob: Sendable {
     public let shot: Shot
-    public let look: LookStats
-    public let photo: LookStats?     // nil: measured from the decoded photo
+    public let look: LookRecipe
+    public let photo: PhotoColors?   // nil: measured from the decoded photo
     public let output: String        // library-relative (`outputPath`)
 
-    public init(shot: Shot, look: LookStats, photo: LookStats?, output: String) {
+    public init(shot: Shot, look: LookRecipe, photo: PhotoColors?, output: String) {
         (self.shot, self.look, self.photo, self.output) = (shot, look, photo, output)
     }
 }
@@ -65,7 +65,7 @@ public enum RenderCommitter {
     static func encode(_ job: RenderJob, source: Data) throws -> Data {
         let image = try ImageLoader().full(source, url: job.shot.primary)
         let space = ColorLab.workingSpace(of: image)
-        let pipeline = Looks.pipeline(photo: job.photo ?? LookStats.measure(image), look: job.look, space: space)
+        let pipeline = Looks.pipeline(photo: job.photo ?? PhotoColors.measure(image), recipe: job.look, space: space)
         let looked = pipeline.render(image)
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)

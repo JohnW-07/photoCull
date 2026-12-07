@@ -30,13 +30,17 @@ public struct LookPipeline: RenderPipeline, @unchecked Sendable {   // Data + CG
 }
 
 public enum Looks {
-    /// The pipeline that moves `photo`'s colors to `look`'s, in `space` (the photo's working space).
     /// Thumbnails use `previewLutSize` (≈ 7× faster to bake); full photos and renders the full 33³.
     public static let previewLutSize = 17
 
-    public static func pipeline(photo: LookStats, look: LookStats, space: CGColorSpace,
+    /// The pipeline that moves `photo`'s colors to the look's (grade or palette), in `space` (its working space).
+    public static func pipeline(photo: PhotoColors, recipe: LookRecipe, space: CGColorSpace,
                                 size: Int = LookTransfer.lutSize) -> LookPipeline {
-        LookPipeline(lut: LookTransfer.lut(source: photo, reference: look, space: space, size: size), size: size,
-                     space: space)
+        let lut = switch recipe {
+        case .grade(let stats): LookTransfer.lut(source: photo.stats, reference: stats, space: space, size: size)
+        case .palette(let swatches):
+            PaletteTransfer.lut(source: photo.palette, target: swatches.map(\.labSwatch), space: space, size: size)
+        }
+        return LookPipeline(lut: lut, size: size, space: space)
     }
 }

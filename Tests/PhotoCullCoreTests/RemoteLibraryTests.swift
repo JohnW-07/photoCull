@@ -117,7 +117,7 @@ struct RemoteLibraryTests {
         let section = try await files.scan().sections[0]
         let output = RenderCommitter.outputPath(for: section.shots[0].id, section: section.id)
         let report = await RenderCommitter.render(
-            [RenderJob(shot: section.shots[0], look: Self.warm, photo: nil, output: output)], files: files) { _ in }
+            [RenderJob(shot: section.shots[0], look: .grade(Self.warm), photo: nil, output: output)], files: files) { _ in }
         #expect(report.rendered == [section.shots[0].id])
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("A/2026-10-02-photoCullEdit/DSCF1.JPG").path))
         await files.close()

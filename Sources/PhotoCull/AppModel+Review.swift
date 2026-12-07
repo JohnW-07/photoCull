@@ -26,7 +26,7 @@ extension AppModel {
         case .undo: apply(state.undone(), direction: .forward)
         case .close: closeReview()
         case .previous, .next, .toggleReject, .toggleZoom, .toggleInfo, .toggleStats, .openCompare, .keepOnlySelection,
-             .openReview, .openLibrary, .showOriginal:
+             .openReview, .openLibrary, .showOriginal, .openCull, .goHome:
             break   // not bound on review
         }
     }

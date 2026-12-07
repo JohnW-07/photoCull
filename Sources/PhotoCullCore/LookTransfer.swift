@@ -54,15 +54,20 @@ public enum LookTransfer {
         let t = matrix(source: source, reference: reference)
         let curve = toneCurve(x: source.lQuantiles, y: toneTargets(source: source.lQuantiles,
                                                                     reference: reference.lQuantiles))
+        let (ms, mr) = (source.meanVector, reference.meanVector)
+        return bake(space: space, size: size) { lab in
+            let chroma = t * (lab - ms) + mr
+            return SIMD3(curve(lab.x), chroma.y, chroma.z)
+        }
+    }
+
+    /// `transform` (Lab → Lab) evaluated at every node of a `size`³ grid in `space`, clamped to the gamut.
+    static func bake(space: CGColorSpace, size: Int, _ transform: (SIMD3<Double>) -> SIMD3<Double>) -> Data {
         let step = Float(size - 1)
         let nodes = (0..<size * size * size).map { i in
             SIMD3<Float>(Float(i % size), Float(i / size % size), Float(i / (size * size))) / step
         }
-        let (ms, mr) = (source.meanVector, reference.meanVector)
-        let moved = ColorLab.toLab(nodes, in: space).map { lab -> SIMD3<Double> in
-            let chroma = t * (lab - ms) + mr
-            return SIMD3(curve(lab.x), chroma.y, chroma.z)
-        }
+        let moved = ColorLab.toLab(nodes, in: space).map(transform)
         var rgba = [Float]()
         rgba.reserveCapacity(moved.count * 4)
         for color in ColorLab.fromLab(moved, in: space) { rgba += [color.x, color.y, color.z, 1] }

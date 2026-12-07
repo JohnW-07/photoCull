@@ -31,7 +31,7 @@ extension LibraryModel {
         guard let files else { return }
         while inFlight < tileWorkers, !queue.isEmpty {
             let (shot, token) = (queue.removeFirst(), generation)
-            let look = look(for: shot.id)?.stats
+            let look = look(for: shot.id)?.recipe
             inFlight += 1
             Task {
                 let loaded = await Task.detached(priority: .userInitiated) { await Self.loadTile(shot, files: files, look: look) }.value
@@ -39,8 +39,8 @@ extension LibraryModel {
                 inFlight -= 1
                 if visible.contains(shot.id) {
                     if let loaded {
-                        (raw[shot.id], tiles[shot.id]) = ((loaded.raw, loaded.stats), loaded.shown)
-                        if self.look(for: shot.id)?.stats != look { refreshLooks([shot.id]) }   // assigned while loading
+                        (raw[shot.id], tiles[shot.id]) = ((loaded.raw, loaded.colors), loaded.shown)
+                        if self.look(for: shot.id)?.recipe != look { refreshLooks([shot.id]) }   // assigned while loading
                     } else {
                         unavailable.insert(shot.id)
                     }
@@ -50,29 +50,29 @@ extension LibraryModel {
         }
     }
 
-    nonisolated private static func loadTile(_ shot: Shot, files: any LibraryFiles, look: LookStats?) async
-        -> (raw: CGImage, stats: LookStats, shown: CGImage)? {
+    nonisolated private static func loadTile(_ shot: Shot, files: any LibraryFiles, look: LookRecipe?) async
+        -> (raw: CGImage, colors: PhotoColors, shown: CGImage)? {
         guard let image = try? await files.tile(shot) else { return nil }
-        let stats = LookStats.measure(image)
-        return (image, stats, looked(image, stats: stats, look: look, size: Looks.previewLutSize))
+        let colors = PhotoColors.measure(image)
+        return (image, colors, looked(image, colors: colors, look: look, size: Looks.previewLutSize))
     }
 
-    nonisolated static func looked(_ image: CGImage, stats: LookStats, look: LookStats?, size: Int) -> CGImage {
+    nonisolated static func looked(_ image: CGImage, colors: PhotoColors, look: LookRecipe?, size: Int) -> CGImage {
         guard let look else { return image }
-        return Looks.pipeline(photo: stats, look: look, space: ColorLab.workingSpace(of: image), size: size).render(image)
+        return Looks.pipeline(photo: colors, recipe: look, space: ColorLab.workingSpace(of: image), size: size).render(image)
     }
 
     /// After an assignment or relearn: re-apply looks to the loaded tiles and the open photo.
     func refreshLooks(_ ids: [Shot.ID]) {
         let token = generation
         for id in ids {
-            guard let (image, stats) = raw[id] else { continue }
-            let look = look(for: id)?.stats
+            guard let (image, colors) = raw[id] else { continue }
+            let look = look(for: id)?.recipe
             Task {
                 let shown = await Task.detached(priority: .userInitiated) {
-                    Self.looked(image, stats: stats, look: look, size: Looks.previewLutSize)
+                    Self.looked(image, colors: colors, look: look, size: Looks.previewLutSize)
                 }.value
-                guard token == generation, raw[id] != nil, self.look(for: id)?.stats == look else { return }   // newer assign won
+                guard token == generation, raw[id] != nil, self.look(for: id)?.recipe == look else { return }   // newer assign won
                 tiles[id] = shown
             }
         }
@@ -114,16 +114,16 @@ extension LibraryModel {
 
     func loadPhoto() {
         guard let openedID, let shot = shot(openedID) else { return }
-        let (look, stats) = (look(for: openedID)?.stats, raw[openedID]?.stats)
+        let (look, colors) = (look(for: openedID)?.recipe, raw[openedID]?.colors)
         let fetch = previewTask(shot, priority: .userInitiated)
         pumpPreviews()
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> Result<(CGImage, CGImage), Error> in
                 await fetch.value.map { image in
-                    (image, Self.looked(image, stats: stats ?? LookStats.measure(image), look: look, size: LookTransfer.lutSize))
+                    (image, Self.looked(image, colors: colors ?? PhotoColors.measure(image), look: look, size: LookTransfer.lutSize))
                 }
             }.value
-            guard self.openedID == openedID, self.look(for: openedID)?.stats == look else { return }
+            guard self.openedID == openedID, self.look(for: openedID)?.recipe == look else { return }
             switch result {
             case .success(let (image, shown)): (original, photo, photoFailure) = (image, shown, nil)
             case .failure(let error):

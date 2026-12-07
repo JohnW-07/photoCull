@@ -17,6 +17,9 @@ review, and delete them from the card. No catalog, no import, no Adobe install.
 - **Recolor library.** Learn a color look from any reference image, assign it to photos on your SSD by dragging a selection onto it, and render recolored JPEG copies into a `<folder>-photoCullEdit` sibling. Originals are never touched.
 - **Library on a PC.** The library can browse a photo drive on another computer over ssh: a small Python helper (sent at each connect, nothing installed) makes tiles and screen-size previews there, and renders are written back beside each dated folder. Needs Python 3 with Pillow on that computer (Settings › Library).
 - **Send to PC.** Keepers and videos go to `<folder>\<card folder>\<year>\<date>` on an always-on PC over parallel `sftp` streams while you cull, so they're already there when you finish. Confirmed deletes remove them from the PC too (Settings › PC).
+- **Palette looks.** Clone a 5-color palette from any image (click, drop or ⌘V paste), pick one of 36 built-in palettes, or edit the hex swatches; photos are repainted into it without changing their content. Star favorites to keep them on top.
+- **Send to Photos or a device.** Select photos in the library and **Send ▾** them as they look (with their look applied) into the Photos app on this Mac, or to any device on your tailnet with Taildrop, e.g. an iPhone (they land in Files › Tailscale). Needs the Tailscale app for Taildrop.
+- **Home screen.** A short boot check (looks, cards, PC link), then choose **C** Cull or **R** Recolor.
 - **No dependencies.** Pure SwiftPM, built on SwiftUI, AppKit, and ImageIO.
 
 Supported files: `.jpg .jpeg .heic .heif .hif` under the card's `DCIM/` folder. RAW files are not supported yet.
@@ -62,7 +65,9 @@ To skip the picker and open a specific volume, run
 | Esc | | close | close | close |
 | ⌘, | Settings (cache size, burst calibration, library folder) | | | |
 
-**Library** (`L` from the card picker or viewer): click, ⌘-click, ⇧-click or drag a marquee to select; drag the selection onto a look in the sidebar. Space opens the large view, where ←/→ move and holding `\` shows the original. Esc goes back.
+**Home**: **C** Cull, **R** Recolor; Esc from the picker or viewer returns home.
+
+**Library** (`L` from the card picker or viewer): click, ⌘-click, ⇧-click or drag a marquee to select; drag the selection onto a look in the sidebar, or click a look to assign it. **Send ▾** sends the selection to Photos or a Tailscale device. Space opens the large view, where ←/→ move and holding `\` shows the original. Esc goes back.
 
 A hint bar at the bottom of every screen shows the keys you can use there.
 
@@ -70,7 +75,7 @@ A hint bar at the bottom of every screen shows the keys you can use there.
 
 ```bash
 swift build                    # debug build
-./scripts/test.sh              # 88 unit tests (swift-testing); on Xcode a plain `swift test` also works
+./scripts/test.sh              # 221 unit tests (swift-testing); on Xcode a plain `swift test` also works
 build/PhotoCull.app/Contents/MacOS/PhotoCull --bench /Volumes/MYCARD/DCIM --flips 500   # flip/cache benchmark (read-only)
 ```
 

@@ -18,7 +18,9 @@ final class AppModel {
     private(set) var isScanning = false
     private(set) var state = CullState(shots: [])
     private(set) var banners: [String] = []
-    var loading: LoadProgress?              // the splash while a card opens; set only by AppModel+Loading
+    var isHome = true                       // the Cull / Recolor choice; the open card stays underneath
+    var isPCOnline: Bool?                   // set by AppModel+Home: boot's `pc link`; nil until checked
+    var loading: LoadProgress? = .boot()    // the splash: boot (AppModel+Home), then while a card opens
     var image: CGImage?                     // image … isFullImage: set only by AppModel+Display
     var imageID: Shot.ID?
     var failureText: String?
@@ -65,6 +67,7 @@ final class AppModel {
 
     var screen: Screen {
         if library.isActive { return library.openedID == nil ? .library : .libraryPhoto }
+        if isHome { return .home }
         return card == nil ? .picker : review.isActive ? .review : compare.isActive ? .compare : zoom.isActive ? .zoom : .viewer
     }
 
@@ -75,10 +78,23 @@ final class AppModel {
         NSApp.activate()
         installKeyMonitor()
         cards = availableCards()
-        if cards.count == 1, let only = cards.first { Task { await open(only) } }
         changesTask = Task { [weak self] in
             for await _ in VolumeService.changes() { self?.refreshCards() }
         }
+        Task { await boot() }
+    }
+
+    /// Cull from home: back to the open card, or open the only card (a re-inserted ejected card resumes).
+    func enterCull() {
+        isHome = false
+        if isEjected, let card, let back = cards.first(where: { $0.id == card.id }) { Task { await open(back) }; return }
+        if card == nil, cards.count == 1, let only = cards.first { Task { await open(only) } }
+    }
+
+    /// Home keeps the open card, its session and its upload running.
+    func goHome() {
+        zoom.close()
+        isHome = true
     }
 
     private func refreshCards() {
@@ -90,7 +106,7 @@ final class AppModel {
             transfer.stop()
             banners.append("Card ejected — marks are saved; reinsert it to resume")
         }
-        guard let mounted = cards.first(where: { !previous.contains($0.id) }), card == nil || isEjected else { return }
+        guard !isHome, let mounted = cards.first(where: { !previous.contains($0.id) }), card == nil || isEjected else { return }
         Task { await open(mounted) }
     }
 
@@ -190,11 +206,24 @@ final class AppModel {
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             // Settings and panels (alerts, open panels) keep their keys: typing a look's name must not cull.
-            guard event.window?.identifier?.rawValue != settingsWindowID, !(event.window is NSPanel),
-                  let input = KeyInput(event) else { return event }
+            guard event.window?.identifier?.rawValue != settingsWindowID, !(event.window is NSPanel) else { return event }
+            if MainActor.assumeIsolated({ Self.isPaste(event) && self?.pasteIntoLibrary() == true }) { return nil }
+            guard let input = KeyInput(event) else { return event }
             let isHandled = MainActor.assumeIsolated { self?.handle(input) ?? false }
             return isHandled ? nil : event
         }
+    }
+
+    /// ⌘V outside a text field (those keep normal paste).
+    private static func isPaste(_ event: NSEvent) -> Bool {
+        event.type == .keyDown && event.charactersIgnoringModifiers == "v"
+            && event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
+            && !(event.window?.firstResponder is NSText)
+    }
+
+    /// The library clones hues from a pasted image; elsewhere ⌘V does nothing here.
+    private func pasteIntoLibrary() -> Bool {
+        library.isActive && library.isConfigured && !library.render.isBusy && library.pasteReference()
     }
 
     func handle(_ input: KeyInput) -> Bool {
@@ -205,6 +234,11 @@ final class AppModel {
         }
         if library.isActive { return handleLibrary(input) }
         let command = KeyMap.command(for: input.key, on: screen)
+        if screen == .home { return handleHome(command, isRepeat: input.isRepeat) }
+        if command == .goHome, !review.isBusy {
+            if !input.isRepeat { flips.cancel(); goHome() }
+            return true
+        }
         if command == .openLibrary, !review.isBusy {     // before the eject guard: the SSD is often what replaced the card
             if !input.isRepeat { flips.cancel(); library.open() }
             return true
@@ -234,7 +268,8 @@ final class AppModel {
         case .openCompare: if !isRepeat { flips.cancel(); openCompare() }   // viewer hidden: no flip to measure
         case .openReview: if !isRepeat { flips.cancel(); openReview() }   // viewer hidden: no flip to measure
         case .keepOnlySelection, .showOriginal: break     // not bound on the viewer or zoom
-        case .openLibrary: break                          // handled in handle(), before the eject guard
+        case .openLibrary, .goHome: break                 // handled in handle(), before the eject guard
+        case .openCull: break                             // home only
         }
     }
 

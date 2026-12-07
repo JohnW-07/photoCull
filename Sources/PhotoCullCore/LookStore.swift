@@ -1,16 +1,65 @@
 import Foundation
 import os
 
-/// A learned look: the reference's stats plus a small JPEG of the reference for the sidebar.
+/// What a look does to a photo: match a reference's grade or repaint into a palette.
+public enum LookRecipe: Sendable, Equatable {
+    case grade(LookStats)
+    case palette([PaletteSwatch])
+}
+
+/// A saved look: its recipe, a small JPEG of the reference (empty for presets) and a favorite star.
 public struct Look: Codable, Identifiable, Sendable, Equatable {
     public let id: UUID
     public let name: String
-    public let version: Int          // bumped on relearn: copies rendered with an older version are pending again
-    public let stats: LookStats
+    public let version: Int          // bumped on relearn or palette edit: older renders are pending again
+    public let recipe: LookRecipe
+    public let isFavorite: Bool
     public let thumbnail: Data
 
+    public init(id: UUID = UUID(), name: String, version: Int = 1, recipe: LookRecipe, isFavorite: Bool = false,
+                thumbnail: Data) {
+        (self.id, self.name, self.version, self.recipe, self.isFavorite, self.thumbnail) =
+            (id, name, version, recipe, isFavorite, thumbnail)
+    }
+
     public init(id: UUID = UUID(), name: String, version: Int = 1, stats: LookStats, thumbnail: Data) {
-        (self.id, self.name, self.version, self.stats, self.thumbnail) = (id, name, version, stats, thumbnail)
+        self.init(id: id, name: name, version: version, recipe: .grade(stats), thumbnail: thumbnail)
+    }
+
+    func with(name: String? = nil, version: Int? = nil, recipe: LookRecipe? = nil, isFavorite: Bool? = nil,
+              thumbnail: Data? = nil) -> Look {
+        Look(id: id, name: name ?? self.name, version: version ?? self.version, recipe: recipe ?? self.recipe,
+             isFavorite: isFavorite ?? self.isFavorite, thumbnail: thumbnail ?? self.thumbnail)
+    }
+
+    // A grade look keeps the original `stats` key, so older looks.json files load unchanged.
+    private enum CodingKeys: String, CodingKey { case id, name, version, stats, palette, favorite, thumbnail }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let recipe: LookRecipe
+        if let palette = try c.decodeIfPresent([PaletteSwatch].self, forKey: .palette), !palette.isEmpty {
+            recipe = .palette(palette)
+        } else {
+            recipe = .grade(try c.decode(LookStats.self, forKey: .stats))
+        }
+        self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
+                  version: try c.decode(Int.self, forKey: .version), recipe: recipe,
+                  isFavorite: try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false,
+                  thumbnail: try c.decode(Data.self, forKey: .thumbnail))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(version, forKey: .version)
+        switch recipe {
+        case .grade(let stats): try c.encode(stats, forKey: .stats)
+        case .palette(let swatches): try c.encode(swatches, forKey: .palette)
+        }
+        try c.encode(isFavorite, forKey: .favorite)
+        try c.encode(thumbnail, forKey: .thumbnail)
     }
 }
 
@@ -38,13 +87,24 @@ public struct LookLibrary: Codable, Sendable, Equatable {
 
     public func adding(_ look: Look) -> LookLibrary { LookLibrary(looks: looks + [look], assignments: assignments) }
 
-    public func renaming(_ id: UUID, to name: String) -> LookLibrary {
-        replacing(id) { Look(id: $0.id, name: name, version: $0.version, stats: $0.stats, thumbnail: $0.thumbnail) }
+    public func renaming(_ id: UUID, to name: String) -> LookLibrary { replacing(id) { $0.with(name: name) } }
+
+    public func relearning(_ id: UUID, recipe: LookRecipe, thumbnail: Data) -> LookLibrary {
+        replacing(id) { $0.with(version: $0.version + 1, recipe: recipe, thumbnail: thumbnail) }
     }
 
-    public func relearning(_ id: UUID, stats: LookStats, thumbnail: Data) -> LookLibrary {
-        replacing(id) { Look(id: $0.id, name: $0.name, version: $0.version + 1, stats: stats, thumbnail: thumbnail) }
+    /// New swatches for a palette look; a grade look is left alone.
+    public func editingPalette(_ id: UUID, _ swatches: [PaletteSwatch]) -> LookLibrary {
+        replacing(id) { look in
+            guard case .palette(let old) = look.recipe, old != swatches, !swatches.isEmpty else { return look }
+            return look.with(version: look.version + 1, recipe: .palette(swatches))
+        }
     }
+
+    public func togglingFavorite(_ id: UUID) -> LookLibrary { replacing(id) { $0.with(isFavorite: !$0.isFavorite) } }
+
+    /// Favorites first, otherwise in the order they were made.
+    public var sortedLooks: [Look] { looks.filter(\.isFavorite) + looks.filter { !$0.isFavorite } }
 
     /// Photos that had the look go back to None; their rendered marks stay (the copies still exist).
     public func deleting(_ id: UUID) -> LookLibrary {

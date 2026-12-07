@@ -28,7 +28,7 @@ struct LookStoreTests {
     @Test func relearnBumpsVersion() {
         let warm = Self.look("Warm")
         let library = LookLibrary().adding(warm).assigning(warm.id, to: ["a.JPG"]).markingRendered("a.JPG")
-            .relearning(warm.id, stats: Self.stats, thumbnail: Data())
+            .relearning(warm.id, recipe: .grade(Self.stats), thumbnail: Data())
         #expect(library.looks[0].version == 2)
         #expect(library.pending(keys: ["a.JPG"]) == ["a.JPG"])
     }
@@ -66,6 +66,34 @@ struct LookStoreTests {
     @Test func statsWithWrongLengthsDoNotDecode() {
         let json = Data(#"{"mean":[50,0],"cov":[0,0,0,0,0,0,0,0,0],"lQuantiles":[1,2,3,4,5,6,7]}"#.utf8)
         #expect(throws: (any Error).self) { try JSONDecoder().decode(LookStats.self, from: json) }
+    }
+    @Test func oldLooksFileDecodesAsGrade() throws {
+        let id = UUID()
+        let json = Data(#"[{"id":"\#(id.uuidString)","name":"Old","version":3,"thumbnail":"AQI=","#.utf8)
+            + Data(#""stats":{"mean":[50,0,0],"cov":[0,0,0,0,0,0,0,0,0],"lQuantiles":[50,50,50,50,50,50,50]}}]"#.utf8)
+        let looks = try JSONDecoder().decode([Look].self, from: json)
+        #expect(looks[0].recipe == .grade(Self.stats))
+        #expect(looks[0].version == 3 && !looks[0].isFavorite)
+    }
+    @Test func paletteLookRoundTripsAndEditsBumpVersion() throws {
+        let swatches = PalettePresets.all[1].swatches
+        let teal = Look(name: "Teal", recipe: .palette(swatches), thumbnail: Data())
+        let library = LookLibrary().adding(teal).assigning(teal.id, to: ["a.JPG"]).markingRendered("a.JPG")
+        let decoded = try JSONDecoder().decode([Look].self, from: JSONEncoder().encode(library.looks))
+        #expect(decoded == library.looks)
+        let edited = library.editingPalette(teal.id, Array(swatches.reversed()))
+        #expect(edited.looks[0].version == 2)
+        #expect(edited.looks[0].recipe == .palette(Array(swatches.reversed())))
+        #expect(edited.pending(keys: ["a.JPG"]) == ["a.JPG"])
+    }
+    @Test func favoritesSortFirstAndSurviveEdits() {
+        let (warm, teal, gold) = (Self.look("Warm"), Self.look("Teal"), Self.look("Gold"))
+        let library = LookLibrary().adding(warm).adding(teal).adding(gold).togglingFavorite(gold.id)
+            .renaming(gold.id, to: "Gold 2").relearning(gold.id, recipe: .grade(Self.stats), thumbnail: Data())
+        #expect(library.sortedLooks.map(\.name) == ["Gold 2", "Warm", "Teal"])
+        #expect(library.look(id: gold.id)?.isFavorite == true)
+        #expect(library.look(id: gold.id)?.version == 2)               // favoriting alone doesn't make renders stale
+        #expect(library.togglingFavorite(gold.id).look(id: gold.id)?.isFavorite == false)
     }
     @Test func roundTripsThroughDisk() throws {
         let store = LookStore(directory: try Fixtures.tempDir())

@@ -58,7 +58,7 @@ public enum TransferPlan {
         return passed + ahead + videos.filter(pending) + rejected
     }
 
-    private static func suffixed(_ name: String, _ n: Int) -> String {
+    static func suffixed(_ name: String, _ n: Int) -> String {
         guard n > 0 else { return name }
         let ext = (name as NSString).pathExtension
         let stem = (name as NSString).deletingPathExtension

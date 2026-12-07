@@ -30,6 +30,7 @@ import PhotoCullCore
             fail("bench: no DCIM at \(path)", code: 2)
         }
         model.isTransferEnabled = upload
+        (model.isHome, model.loading) = (false, nil)
         let bench = Bench(model: model)
         current = bench
         Task { await bench.run(card, flips: flips) }

@@ -12,7 +12,7 @@ enum LibraryStyle {
 }
 
 /// Library: look sidebar beside a toolbar and the grid of every photo under the root, newest folder first.
-/// The large view replaces the grid; the render sheet is one presentation switching steps, like delete.
+/// The large view covers the grid; the render sheet is one presentation switching steps, like delete.
 struct LibraryView: View {
     let model: LibraryModel
 
@@ -26,14 +26,16 @@ struct LibraryView: View {
                 HStack(spacing: 0) {
                     LookSidebar(model: model).frame(width: Self.sidebarWidth)
                     Divider()
-                    if model.openedID != nil {
-                        LibraryPhotoView(model: model)
-                    } else {
+                    // The grid stays mounted under the large view so its scroll position and tiles survive.
+                    let isOpen = model.openedID != nil
+                    ZStack {
                         VStack(spacing: 0) {
                             LibraryToolbar(model: model)
                             Divider()
                             LibraryGrid(model: model)
                         }
+                        .opacity(isOpen ? 0 : 1).disabled(isOpen).accessibilityHidden(isOpen)
+                        if isOpen { LibraryPhotoView(model: model) }
                     }
                 }
             }
@@ -41,6 +43,7 @@ struct LibraryView: View {
         .background(LibraryStyle.base)
         .modifier(SplashOverlay(progress: model.loading, onRetry: model.rescan, onBack: model.close))
         .sheet(isPresented: renderBinding) { RenderSheet(model: model) }
+        .background { Color.clear.sheet(isPresented: sendBinding) { SendSheet(model: model) } }
     }
 
     private var rootPrompt: some View {
@@ -50,6 +53,14 @@ struct LibraryView: View {
             Button("Choose Folder…", action: model.chooseRoot).controlSize(.large)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Closing the send sheet stops a send in progress (Esc); a Photos import already handed off finishes anyway.
+    private var sendBinding: Binding<Bool> {
+        Binding(get: { model.send.isBusy }, set: { isPresented in
+            guard !isPresented else { return }
+            if case .result = model.send { model.dismissSendResult() } else { model.cancelSend() }
+        })
     }
 
     /// Closing the sheet never renders: it ends the confirm or clears the result. The progress step can't close.
@@ -65,7 +76,7 @@ struct LibraryView: View {
     }
 }
 
-/// Counts, Select All, the Look menu for the selection and Render N.
+/// Counts, Select All, the Look and Send menus for the selection and Render N.
 struct LibraryToolbar: View {
     let model: LibraryModel
 
@@ -77,6 +88,7 @@ struct LibraryToolbar: View {
             Button("Select All", action: model.selectAll).keyboardShortcut("a")
             LookMenu(model: model, title: "Look") { model.assignToSelection($0) }
                 .fixedSize().disabled(selected == 0)
+            SendMenu(model: model).fixedSize().disabled(selected == 0 || model.send.isBusy)
             Button("Render \(pending)", action: model.requestRender)
                 .buttonStyle(.borderedProminent).tint(LibraryStyle.amber)
                 .disabled(pending == 0 || model.render.isBusy)
@@ -103,7 +115,7 @@ struct LookMenu: View {
         Menu(title) {
             Button { onPick(nil) } label: { label("None", isCurrent: marksCurrent && current == nil) }
             if !model.looks.looks.isEmpty { Divider() }
-            ForEach(model.looks.looks) { look in
+            ForEach(model.looks.sortedLooks) { look in
                 Button { onPick(look.id) } label: { label(look.name, isCurrent: marksCurrent && current == look.id) }
             }
         }

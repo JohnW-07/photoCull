@@ -30,4 +30,14 @@ struct LoadStepsTests {
         #expect(done.isDone)
         #expect(done.failed == nil)
     }
+    @Test func bootStepsSkipWithoutHalting() {
+        let boot = LoadProgress.boot()
+        #expect(boot.steps.map(\.id) == ["app", "looks", "cards", "pc", "home"])
+        #expect(boot.steps.map(\.status) == [.ok, .run, .wait, .wait, .wait])
+        let offline = boot.updating("looks", .ok, detail: "3 looks").updating("cards", .ok, detail: "none")
+            .updating("pc", .skip, detail: "offline")
+        #expect(offline.steps.map(\.status) == [.ok, .ok, .ok, .skip, .run])
+        #expect(offline.failed == nil)
+        #expect(offline.updating("home", .ok).isDone)
+    }
 }

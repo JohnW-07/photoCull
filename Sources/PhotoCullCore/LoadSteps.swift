@@ -1,6 +1,6 @@
 import Foundation
 
-public enum StepStatus: Sendable, Equatable { case wait, run, ok, fail }
+public enum StepStatus: Sendable, Equatable { case wait, run, ok, skip, fail }   // skip: didn't apply, not an error
 
 /// One row of the loading splash: `✓ scan   640 photos`.
 public struct LoadStep: Identifiable, Sendable, Equatable {
@@ -25,6 +25,17 @@ public struct LoadProgress: Sendable, Equatable {
         ], hint: "")
     }
 
+    /// Launch: real checks, none of which can halt it; an offline PC is a skip.
+    public static func boot() -> LoadProgress {
+        LoadProgress(steps: [
+            LoadStep(id: "app", label: "photoCull", status: .ok, detail: "ready"),
+            LoadStep(id: "looks", label: "looks", status: .run, detail: ""),
+            LoadStep(id: "cards", label: "sd cards", status: .wait, detail: ""),
+            LoadStep(id: "pc", label: "pc link", status: .wait, detail: ""),
+            LoadStep(id: "home", label: "home", status: .wait, detail: ""),
+        ], hint: "")
+    }
+
     public static func library(path: String) -> LoadProgress {
         LoadProgress(steps: [
             LoadStep(id: "folder", label: "library folder", status: .ok, detail: path),
@@ -33,7 +44,7 @@ public struct LoadProgress: Sendable, Equatable {
     }
 
     public func updating(_ id: String, _ status: StepStatus, detail: String = "") -> LoadProgress {
-        var isNextStarted = status != .ok
+        var isNextStarted = status != .ok && status != .skip
         let updated = steps.map { step -> LoadStep in
             if step.id == id { return LoadStep(id: id, label: step.label, status: status, detail: detail) }
             guard !isNextStarted, step.status == .wait, isAfter(step.id, id) else { return step }
@@ -51,7 +62,7 @@ public struct LoadProgress: Sendable, Equatable {
         return LoadProgress(steps: halted, hint: hint)
     }
 
-    public var isDone: Bool { steps.allSatisfy { $0.status == .ok } }
+    public var isDone: Bool { steps.allSatisfy { $0.status == .ok || $0.status == .skip } }
     public var failed: LoadStep? { steps.first { $0.status == .fail } }
 
     private func isAfter(_ candidate: String, _ id: String) -> Bool {

@@ -9,7 +9,7 @@ private let libraryRootKey = "libraryRoot"            // a folder on this Mac
 private let libraryOnPCKey = "libraryOnPC"            // default true: the library lives on the PC
 private let libraryPCFolderKey = "libraryPCFolder"    // empty: Settings › PC's folder
 private let lookThumbnailPixel = 160
-private let referenceStatsPixel = 512
+let referenceStatsPixel = 512
 private let pcHelpers = 8                             // 6 tile workers, the large view and its prefetch
 private let tileCacheBytes: Int64 = 1 << 30
 private let missingRootHint = "Plug in the SSD, or choose another library folder in Settings"
@@ -28,7 +28,10 @@ final class LibraryModel {
     private(set) var looks = LookLibrary()
     var selection: Set<Shot.ID> = []
     var marquee: CGRect?
-    var dropTarget: String?                 // sidebar row under a drag: look id, "none" or "new"
+    var dropTarget: String?                 // sidebar row under a drag: look id, "none", "palette" or "grade"
+    var editingPaletteID: UUID?             // the look whose palette editor is open (LibraryModel+Looks)
+    var paletteDraft: [PaletteSwatch] = []
+    var isShowingPresets = false
     var tiles: [Shot.ID: CGImage] = [:]     // grid images, looked when the photo has a look (LibraryModel+Images)
     var unavailable: Set<Shot.ID> = []
     var openedID: Shot.ID?                  // the large view's photo
@@ -38,6 +41,9 @@ final class LibraryModel {
     var isShowingOriginal = false
     var render = RenderStep.idle            // LibraryModel+Render
     var isCheckingRender = false
+    var send = SendStep.idle                // LibraryModel+Send
+    var devices: [TaildropTarget] = []      // Send ▾ targets
+    var devicesError: String?
 
     @ObservationIgnored let store: LookStore
     @ObservationIgnored private(set) var shots: [Shot] = []     // grid order
@@ -45,12 +51,13 @@ final class LibraryModel {
     @ObservationIgnored private var anchor: Shot.ID?
     @ObservationIgnored var tileFrames: [Shot.ID: CGRect] = [:]
     @ObservationIgnored private var marqueeBase: Set<Shot.ID> = []
-    @ObservationIgnored var raw: [Shot.ID: (image: CGImage, stats: LookStats)] = [:]
+    @ObservationIgnored var raw: [Shot.ID: (image: CGImage, colors: PhotoColors)] = [:]
     @ObservationIgnored var queue: [Shot] = []
     @ObservationIgnored var visible: Set<Shot.ID> = []
     @ObservationIgnored var inFlight = 0
     @ObservationIgnored var generation = 0
     @ObservationIgnored var renderTask: Task<RenderReport, Never>?
+    @ObservationIgnored var sendTask: Task<Void, Never>?
     @ObservationIgnored private(set) var sectionOf: [Shot.ID: String] = [:]
     @ObservationIgnored var previews: [Shot.ID: CGImage] = [:]     // large view: screen-size images around the open photo
     @ObservationIgnored var previewTasks: [Shot.ID: Task<Result<CGImage, Error>, Never>] = [:]   // in flight
@@ -209,7 +216,17 @@ final class LibraryModel {
         refreshLooks(ids)
     }
 
-    func assignToSelection(_ lookID: UUID?) { assign(lookID, to: Array(selection)) }
+    func assignToSelection(_ lookID: UUID?) {
+        guard !selection.isEmpty else { return NSSound.beep() }
+        assign(lookID, to: Array(selection))
+    }
+
+    /// The look every selected photo shares (`.some(nil)` = all None); nil when nothing is selected or they differ.
+    var selectionLookID: UUID?? {
+        guard let first = selection.first else { return nil }
+        let id = look(for: first)?.id
+        return selection.allSatisfy { look(for: $0)?.id == id } ? .some(id) : nil
+    }
 
     /// Shot ids dropped on a sidebar row (newline-separated payloads).
     func drop(_ payloads: [String], on lookID: UUID?) -> Bool {
@@ -219,28 +236,38 @@ final class LibraryModel {
         return true
     }
 
-    func chooseReference(relearning id: UUID? = nil) {
+    func chooseReference(_ kind: LookKind, relearning id: UUID? = nil) {
         let panel = NSOpenPanel()
         (panel.allowedContentTypes, panel.allowsMultipleSelection) = ([.image], id == nil)
-        panel.message = "Choose a photo whose look you want"
+        panel.message = kind == .palette ? "Choose a photo whose colors you want" : "Choose a photo whose look you want"
         guard panel.runModal() == .OK else { return }
-        if let id, let url = panel.url { learn(from: url, relearning: id) } else { panel.urls.forEach { learn(from: $0) } }
+        if let id, let url = panel.url { learn(kind, from: url, relearning: id) } else { panel.urls.forEach { learn(kind, from: $0) } }
     }
 
-    /// Learns a look from a reference image (new, or a new version of `relearning`).
-    func learn(from url: URL, relearning id: UUID? = nil) {
+    /// Learns a grade or clones a palette from a reference image: new, or a new version of `relearning`.
+    func learn(_ kind: LookKind, from url: URL, relearning id: UUID? = nil) {
+        learn(kind, name: url.deletingPathExtension().lastPathComponent, relearning: id) {
+            try ImageLoader().display(url, maxPixel: referenceStatsPixel)
+        }
+    }
+
+    /// `learn` for any image source: `load` runs off the main actor; `name` titles a new look and the error.
+    func learn(_ kind: LookKind, name: String, relearning id: UUID? = nil, load: @escaping @Sendable () throws -> CGImage) {
         Task {
-            let learned = await Task.detached(priority: .userInitiated) { () -> (LookStats, Data)? in
-                guard let image = try? ImageLoader().display(url, maxPixel: referenceStatsPixel) else { return nil }
-                return (LookStats.measure(image), Self.jpeg(image, maxPixel: lookThumbnailPixel))
+            let learned = await Task.detached(priority: .userInitiated) { () -> (LookRecipe, Data)? in
+                guard let image = try? load() else { return nil }
+                let recipe: LookRecipe = switch kind {
+                case .grade: .grade(LookStats.measure(image))
+                case .palette: .palette(PaletteExtractor.extract(image).map { PaletteSwatch(lab: $0.lab, weight: $0.weight) })
+                }
+                return (recipe, Self.jpeg(image, maxPixel: lookThumbnailPixel))
             }.value
-            guard let (stats, thumbnail) = learned else { return Self.alert("Can't read \(url.lastPathComponent) as an image") }
+            guard let (recipe, thumbnail) = learned else { return Self.alert("Can't read \(name) as an image") }
             if let id {
-                update(looks.relearning(id, stats: stats, thumbnail: thumbnail))
+                update(looks.relearning(id, recipe: recipe, thumbnail: thumbnail))
                 refreshLooks(shots.map(\.id).filter { look(for: $0)?.id == id })
             } else {
-                update(looks.adding(Look(name: url.deletingPathExtension().lastPathComponent, stats: stats,
-                                         thumbnail: thumbnail)))
+                update(looks.adding(Look(name: name, recipe: recipe, thumbnail: thumbnail)))
             }
         }
     }

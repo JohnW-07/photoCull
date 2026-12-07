@@ -55,4 +55,19 @@ struct KeyMapTests {
             }
         }
     }
+    @Test func homeKeys() {
+        #expect(KeyMap.command(for: .character("c"), on: .home) == .openCull)
+        #expect(KeyMap.command(for: .character("R"), on: .home) == .openLibrary)
+        #expect(KeyMap.command(for: .character("l"), on: .home) == .openLibrary)
+        #expect(KeyMap.command(for: .character("x"), on: .home) == nil)
+        #expect(KeyMap.command(for: .escape, on: .picker) == .goHome)
+        #expect(KeyMap.command(for: .escape, on: .viewer) == .goHome)
+        #expect(KeyMap.command(for: .escape, on: .zoom) == .close)              // Esc still backs out one level
+        let keys: [String: Key] = ["←": .left, "→": .right, "Space": .space, "Esc": .escape]
+        for s in [Screen.home, .picker, .viewer] {
+            for h in KeyMap.hints(for: s) {
+                #expect(KeyMap.command(for: keys[h.key] ?? .character(Character(h.key.lowercased())), on: s) != nil)
+            }
+        }
+    }
 }

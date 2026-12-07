@@ -24,7 +24,7 @@ struct RenderSheet: View {
     @ViewBuilder private func confirm(_ count: Int, _ folders: [String], _ overwrites: Int) -> some View {
         Text("Render \(count) photos with their looks?").font(.headline)
         Text("New JPEG copies go into:").foregroundStyle(.secondary)
-        list(folders.map { Text($0).font(.callout.monospaced()) })
+        Self.list(folders.map { Text($0).font(.callout.monospaced()) })
         if overwrites > 0 {
             Text("\(overwrites) earlier copies will be replaced.").foregroundStyle(LibraryStyle.amber)
         }
@@ -50,12 +50,7 @@ struct RenderSheet: View {
         Text("Rendered \(rendered) photos").font(.headline)
         if !failures.isEmpty {
             Text("\(failures.count) photos could not be rendered:").foregroundStyle(LibraryStyle.red)
-            list(failures.map { failure in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(failure.shotID).font(.callout.monospaced())
-                    Text(failure.reason).font(.caption).foregroundStyle(.secondary)
-                }
-            })
+            Self.failureList(failures)
         }
         HStack {
             Spacer()
@@ -63,7 +58,17 @@ struct RenderSheet: View {
         }
     }
 
-    private func list<Row: View>(_ rows: [Row]) -> some View {
+    /// Each failed photo with its reason (also used by the send sheet).
+    static func failureList(_ failures: [RenderFailure]) -> some View {
+        list(failures.map { failure in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(failure.shotID).font(.callout.monospaced())
+                Text(failure.reason).font(.caption).foregroundStyle(.secondary)
+            }
+        })
+    }
+
+    private static func list<Row: View>(_ rows: [Row]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(rows.indices, id: \.self) { rows[$0] }

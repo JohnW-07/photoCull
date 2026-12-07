@@ -48,7 +48,7 @@ extension LibraryModel {
     func confirmRender() {
         guard case .confirming = render, let files else { return }
         let assigned = pendingShots.compactMap { shot in look(for: shot.id).map { (shot, $0) } }
-        let jobs = assigned.map { RenderJob(shot: $0.0, look: $0.1.stats, photo: raw[$0.0.id]?.stats, output: output($0.0)) }
+        let jobs = assigned.map { RenderJob(shot: $0.0, look: $0.1.recipe, photo: raw[$0.0.id]?.colors, output: output($0.0)) }
         let marks = Dictionary(uniqueKeysWithValues: assigned.map {
             ($0.0.id, (key: LibraryScanner.key($0.0), mark: RenderedMark(lookID: $0.1.id, version: $0.1.version)))
         })

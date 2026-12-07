@@ -1,11 +1,12 @@
 import Foundation
 
-public enum Screen: Sendable, Equatable { case picker, viewer, zoom, compare, review, library, libraryPhoto }
+public enum Screen: Sendable, Equatable { case home, picker, viewer, zoom, compare, review, library, libraryPhoto }
 public enum Key: Sendable, Equatable, Hashable { case left, right, space, escape, character(Character) }
 public enum Command: Sendable, Equatable {
     case previous, next, toggleReject, undo, toggleZoom, toggleInfo, toggleStats
     case openCompare, keepOnlySelection, openReview, close
     case openLibrary, showOriginal   // library; showOriginal is held: key-up ends it
+    case openCull, goHome            // home
 }
 public struct KeyHint: Sendable, Equatable { public let key: String; public let label: String }
 
@@ -30,6 +31,7 @@ public enum KeyMap {
         .character("S"): .toggleStats,
         .character("l"): .openLibrary,
         .character("L"): .openLibrary,
+        .escape: .goHome,
     ]
 
     private static let zoomBindings: [Key: Command] = [
@@ -70,6 +72,16 @@ public enum KeyMap {
     private static let pickerBindings: [Key: Command] = [
         .character("l"): .openLibrary,
         .character("L"): .openLibrary,
+        .escape: .goHome,
+    ]
+
+    private static let homeBindings: [Key: Command] = [
+        .character("c"): .openCull,
+        .character("C"): .openCull,
+        .character("r"): .openLibrary,
+        .character("R"): .openLibrary,
+        .character("l"): .openLibrary,
+        .character("L"): .openLibrary,
     ]
 
     private static let libraryBindings: [Key: Command] = [
@@ -98,6 +110,7 @@ public enum KeyMap {
         KeyHint(key: "R", label: "review"),
         KeyHint(key: "S", label: "stats"),
         KeyHint(key: "L", label: "library"),
+        KeyHint(key: "Esc", label: "home"),
     ]
 
     private static let zoomHints: [KeyHint] = [
@@ -128,6 +141,12 @@ public enum KeyMap {
 
     private static let pickerHints: [KeyHint] = [
         KeyHint(key: "L", label: "library"),
+        KeyHint(key: "Esc", label: "home"),
+    ]
+
+    private static let homeHints: [KeyHint] = [
+        KeyHint(key: "C", label: "cull"),
+        KeyHint(key: "R", label: "recolor"),
     ]
 
     private static let libraryHints: [KeyHint] = [
@@ -146,6 +165,8 @@ public enum KeyMap {
 
     public static func command(for key: Key, on screen: Screen) -> Command? {
         switch screen {
+        case .home:
+            return homeBindings[key]
         case .picker:
             return pickerBindings[key]
         case .viewer:
@@ -165,6 +186,8 @@ public enum KeyMap {
 
     public static func hints(for screen: Screen) -> [KeyHint] {
         switch screen {
+        case .home:
+            return homeHints
         case .picker:
             return pickerHints
         case .viewer:

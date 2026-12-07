@@ -54,13 +54,13 @@ struct RootView: View {
         VStack(spacing: 0) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .top) { BannerStack(banners: model.banners + model.transfer.banners) }
+                .overlay(alignment: .top) { BannerStack(banners: model.isHome ? [] : model.banners + model.transfer.banners) }
                 .overlay {
                     if let toast = model.compare.toast ?? model.meter.edgeToast ?? model.transfer.toast { ToastView(text: toast).transition(.opacity) }
                 }
                 .animation(.easeInOut(duration: 0.2), value: model.meter.edgeToast)
                 .animation(.easeInOut(duration: 0.2), value: model.transfer.toast)
-            if let shot = model.state.current, !model.library.isActive {
+            if let shot = model.state.current, !model.library.isActive, !model.isHome {
                 StatusBar(index: model.state.index, total: model.state.shots.count,
                           rejectCount: model.state.rejects.count, burst: model.burstPosition,
                           filename: shot.primary.lastPathComponent)
@@ -76,6 +76,8 @@ struct RootView: View {
     @ViewBuilder private var content: some View {
         if model.library.isActive {
             LibraryView(model: model.library)
+        } else if model.isHome {
+            HomeView(model: model)
         } else if model.card == nil, !model.cards.isEmpty {
             CardPickerView(cards: model.cards) { card in Task { await model.open(card) } }
         } else if model.card == nil {

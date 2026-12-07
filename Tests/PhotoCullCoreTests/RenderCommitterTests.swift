@@ -15,7 +15,7 @@ struct RenderCommitterTests {
 
     static func job(_ shot: Shot) -> RenderJob {
         let section = String(shot.id.split(separator: "/")[0])
-        return RenderJob(shot: shot, look: warm, photo: nil, output: RenderCommitter.outputPath(for: shot.id, section: section))
+        return RenderJob(shot: shot, look: .grade(warm), photo: nil, output: RenderCommitter.outputPath(for: shot.id, section: section))
     }
 
     @Test func outputMirrorsNestedPath() {
@@ -26,6 +26,16 @@ struct RenderCommitterTests {
     @Test func nestedPathsMirror() {
         #expect(RenderCommitter.outputPath(for: "2026-12-10/a/X", section: "2026-12-10")
                 != RenderCommitter.outputPath(for: "2026-12-10/b/X", section: "2026-12-10"))
+    }
+    @Test func rendersPaletteLook() async throws {
+        let root = try Fixtures.tempDir()
+        let shot = Self.shot("2026-12-10/P", root: root)
+        try Fixtures.writeImage(to: shot.primary, date: "2026:12:10 09:30:00")
+        let job = RenderJob(shot: shot, look: .palette(PalettePresets.all[6].swatches), photo: nil,
+                            output: RenderCommitter.outputPath(for: shot.id, section: "2026-12-10"))
+        let report = await RenderCommitter.render([job], files: LocalLibrary(root: root)) { _ in }
+        #expect(report.rendered == [shot.id] && report.failures.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(job.output).path))
     }
     @Test func writesCopyAndLeavesSource() async throws {
         let root = try Fixtures.tempDir()
