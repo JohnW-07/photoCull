@@ -88,6 +88,7 @@ extension AppModel {
         let keepsFull = !isFull && imageID == id && isFullImage
         let isUnchanged = newImage != nil && newImage === image
         if !keepsFull { (image, imageID, isFullImage, failureText) = (newImage, id, isFull, failure) }
+        if isFull { finishLoading() }
         // The viewer reports only changed, non-nil images; end the flip here when it will not.
         if failure != nil || newImage == nil || keepsFull || isUnchanged { flips.end(id) }
     }

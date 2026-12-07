@@ -14,6 +14,9 @@ review, and delete them from the card. No catalog, no import, no Adobe install.
 - **Safe deletes.** Rejects are only marked until you review them and confirm. JPEG+HEIF pairs with the same name are handled as one shot.
 - **Resumable sessions.** Rejects and position are saved after every change and restored the next time you open the same card.
 - **Info and stats.** EXIF overlay (shutter, aperture, ISO, focal length) and a live stats column (progress, MB to free, cache hit rate).
+- **Recolor library.** Learn a color look from any reference image, assign it to photos on your SSD by dragging a selection onto it, and render recolored JPEG copies into a `<folder>-photoCullEdit` sibling. Originals are never touched.
+- **Library on a PC.** The library can browse a photo drive on another computer over ssh: a small Python helper (sent at each connect, nothing installed) makes tiles and screen-size previews there, and renders are written back beside each dated folder. Needs Python 3 with Pillow on that computer (Settings › Library).
+- **Send to PC.** Keepers and videos go to `<folder>\<card folder>\<year>\<date>` on an always-on PC over parallel `sftp` streams while you cull, so they're already there when you finish. Confirmed deletes remove them from the PC too (Settings › PC).
 - **No dependencies.** Pure SwiftPM, built on SwiftUI, AppKit, and ImageIO.
 
 Supported files: `.jpg .jpeg .heic .heif .hif` under the card's `DCIM/` folder. RAW files are not supported yet.
@@ -54,10 +57,12 @@ To skip the picker and open a specific volume, run
 | I | info overlay | info overlay | | |
 | S | stats column | | | |
 | C | compare burst | | close | |
-| K | | | keep only selection | |
+| V | | | keep only selection | |
 | R | review rejects | | | close |
 | Esc | | close | close | close |
-| ⌘, | Settings (cache size, burst calibration) | | | |
+| ⌘, | Settings (cache size, burst calibration, library folder) | | | |
+
+**Library** (`L` from the card picker or viewer): click, ⌘-click, ⇧-click or drag a marquee to select; drag the selection onto a look in the sidebar. Space opens the large view, where ←/→ move and holding `\` shows the original. Esc goes back.
 
 A hint bar at the bottom of every screen shows the keys you can use there.
 
@@ -82,7 +87,8 @@ scripts/           bundle.sh (release .app) · test.sh (tests on a Command Line 
 
 ### Data
 
-Sessions are stored in `~/Library/Application Support/photoCull/`, keyed by volume UUID.
+Sessions are stored in `~/Library/Application Support/photoCull/`, keyed by volume UUID, with
+`looks.json` and `library-edits.json` for the library.
 The app writes to the card only when you confirm a delete.
 
 ## License

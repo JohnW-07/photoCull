@@ -105,7 +105,7 @@ struct PreviewCacheTests {
         #expect(loader.lock.withLock { loader.maxInFlight } <= 2)
     }
 
-    @Test func rapidFocusDropsStaleJobs() async throws {     // Review Focus 1
+    @Test func rapidFocusDropsStaleJobs() async throws {
         let loader = FakeLoader(delay: 0.02)
         let cache = PreviewCache(loader: loader, ahead: 3, behind: 1, workers: 2, maxPixel: 100)
         let s = shots(500)
@@ -117,7 +117,7 @@ struct PreviewCacheTests {
         #expect(await cache.cachedBytes() <= imageBytes * 5)
     }
 
-    @Test func failureRecordedOnceAndEmitted() async throws {  // Review Focus 2
+    @Test func failureRecordedOnceAndEmitted() async throws {
         let loader = FakeLoader(failing: ["3.jpg"])
         let cache = PreviewCache(loader: loader, ahead: 3, behind: 1, workers: 1, maxPixel: 100)
         let s = shots(10)

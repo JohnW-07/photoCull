@@ -7,6 +7,16 @@ import PhotoCullCore
 struct DeleteResult: Equatable {
     let deleted: [Shot]
     let failures: [DeleteFailure]
+    var pcWaiting: Int? = nil       // nil: not sending to the PC; else PC files still to delete
+
+    @MainActor var headline: String {
+        let size = ReviewModel.sizeText(deleted)
+        switch pcWaiting {
+        case nil: return "Deleted \(deleted.count) photos (\(size))"
+        case 0?: return "Deleted \(deleted.count) photos on card + PC (\(size))"
+        case let waiting?: return "Deleted \(deleted.count) photos on card (\(size)) · \(waiting) files waiting to delete on PC"
+        }
+    }
 }
 
 /// Review state: the grid's tile thumbnails and the confirm → delete → result steps.

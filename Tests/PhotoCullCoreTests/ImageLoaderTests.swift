@@ -15,7 +15,7 @@ struct ImageLoaderTests {
         #expect(img.width == 300)
     }
 
-    @Test func portraitIsUprightAndBounded() throws {   // Review Focus 3
+    @Test func portraitIsUprightAndBounded() throws {
         let url = try Fixtures.writeImage(to: Fixtures.tempDir().appendingPathComponent("p.jpg"),
                                           width: 1200, height: 800, orientation: 6)
         let img = try loader.display(url, maxPixel: 300)

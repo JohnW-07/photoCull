@@ -40,14 +40,22 @@ public struct ImageLoader: ImageLoading {
     }
 
     public func display(_ url: URL, maxPixel: Int) throws -> CGImage {
-        let img = try decode(try readAll(url), maxPixel: maxPixel, url: url)
+        try image(try readAll(url), maxPixel: maxPixel, url: url)
+    }
+
+    /// `display` for bytes already in memory (the PC library); `url` names the file in errors.
+    public func image(_ data: Data, maxPixel: Int, url: URL) throws -> CGImage {
+        let img = try decode(data, maxPixel: maxPixel, url: url)
         guard let owned = Self.ownedBitmap(img) else { throw ImageLoadError.decodeFailed(url) }
         return owned
     }
 
     /// Zoom is uncached, so no `ownedBitmap` copy (it would add a second full-size buffer and latency).
     public func full(_ url: URL) throws -> CGImage {
-        let data = try readAll(url)
+        try full(try readAll(url), url: url)
+    }
+
+    public func full(_ data: Data, url: URL) throws -> CGImage {
         guard let src = CGImageSourceCreateWithData(data as CFData, Self.noCache),
               let size = Self.pixelSize(of: src)
         else { throw ImageLoadError.decodeFailed(url) }

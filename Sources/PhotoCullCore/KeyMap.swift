@@ -1,10 +1,11 @@
 import Foundation
 
-public enum Screen: Sendable, Equatable { case picker, viewer, zoom, compare, review }
+public enum Screen: Sendable, Equatable { case picker, viewer, zoom, compare, review, library, libraryPhoto }
 public enum Key: Sendable, Equatable, Hashable { case left, right, space, escape, character(Character) }
 public enum Command: Sendable, Equatable {
     case previous, next, toggleReject, undo, toggleZoom, toggleInfo, toggleStats
     case openCompare, keepOnlySelection, openReview, close
+    case openLibrary, showOriginal   // library; showOriginal is held: key-up ends it
 }
 public struct KeyHint: Sendable, Equatable { public let key: String; public let label: String }
 
@@ -27,6 +28,8 @@ public enum KeyMap {
         .character("R"): .openReview,
         .character("s"): .toggleStats,
         .character("S"): .toggleStats,
+        .character("l"): .openLibrary,
+        .character("L"): .openLibrary,
     ]
 
     private static let zoomBindings: [Key: Command] = [
@@ -51,8 +54,8 @@ public enum KeyMap {
         .character("Z"): .undo,
         .character("c"): .close,
         .character("C"): .close,
-        .character("k"): .keepOnlySelection,
-        .character("K"): .keepOnlySelection,
+        .character("v"): .keepOnlySelection,
+        .character("V"): .keepOnlySelection,
         .escape: .close,
     ]
 
@@ -64,7 +67,23 @@ public enum KeyMap {
         .escape: .close,
     ]
 
-    private static let pickerBindings: [Key: Command] = [:]
+    private static let pickerBindings: [Key: Command] = [
+        .character("l"): .openLibrary,
+        .character("L"): .openLibrary,
+    ]
+
+    private static let libraryBindings: [Key: Command] = [
+        .space: .toggleZoom,
+        .escape: .close,
+    ]
+
+    private static let libraryPhotoBindings: [Key: Command] = [
+        .left: .previous,
+        .right: .next,
+        .character("\\"): .showOriginal,
+        .space: .close,
+        .escape: .close,
+    ]
 
     // MARK: - Hints per Screen
 
@@ -78,6 +97,7 @@ public enum KeyMap {
         KeyHint(key: "C", label: "compare"),
         KeyHint(key: "R", label: "review"),
         KeyHint(key: "S", label: "stats"),
+        KeyHint(key: "L", label: "library"),
     ]
 
     private static let zoomHints: [KeyHint] = [
@@ -96,7 +116,7 @@ public enum KeyMap {
         KeyHint(key: "X", label: "toggle reject"),
         KeyHint(key: "Z", label: "undo"),
         KeyHint(key: "C", label: "close"),
-        KeyHint(key: "K", label: "keep only"),
+        KeyHint(key: "V", label: "keep only"),
         KeyHint(key: "Esc", label: "close"),
     ]
 
@@ -106,7 +126,21 @@ public enum KeyMap {
         KeyHint(key: "Esc", label: "close"),
     ]
 
-    private static let pickerHints: [KeyHint] = []
+    private static let pickerHints: [KeyHint] = [
+        KeyHint(key: "L", label: "library"),
+    ]
+
+    private static let libraryHints: [KeyHint] = [
+        KeyHint(key: "Space", label: "open"),
+        KeyHint(key: "Esc", label: "close"),
+    ]
+
+    private static let libraryPhotoHints: [KeyHint] = [
+        KeyHint(key: "←", label: "prev"),
+        KeyHint(key: "→", label: "next"),
+        KeyHint(key: "\\", label: "hold for original"),
+        KeyHint(key: "Esc", label: "back to grid"),
+    ]
 
     // MARK: - Public API
 
@@ -122,6 +156,10 @@ public enum KeyMap {
             return compareBindings[key]
         case .review:
             return reviewBindings[key]
+        case .library:
+            return libraryBindings[key]
+        case .libraryPhoto:
+            return libraryPhotoBindings[key]
         }
     }
 
@@ -137,6 +175,10 @@ public enum KeyMap {
             return compareHints
         case .review:
             return reviewHints
+        case .library:
+            return libraryHints
+        case .libraryPhoto:
+            return libraryPhotoHints
         }
     }
 }

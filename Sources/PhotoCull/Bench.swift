@@ -24,11 +24,12 @@ import PhotoCullCore
 
     private init(model: AppModel) { self.model = model }
 
-    static func start(model: AppModel, dcim path: String, flips: Int) {
+    static func start(model: AppModel, dcim path: String, flips: Int, upload: Bool) {
         guard current == nil else { return }
         guard !path.isEmpty, let card = VolumeService.card(at: URL(fileURLWithPath: path).deletingLastPathComponent()) else {
             fail("bench: no DCIM at \(path)", code: 2)
         }
+        model.isTransferEnabled = upload
         let bench = Bench(model: model)
         current = bench
         Task { await bench.run(card, flips: flips) }

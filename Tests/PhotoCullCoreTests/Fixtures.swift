@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
+import AVFoundation
 
 enum Fixtures {
     static func tempDir() throws -> URL {
@@ -34,5 +35,27 @@ enum Fixtures {
         CGImageDestinationAddImage(dest, ctx.makeImage()!, props as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { throw CocoaError(.fileWriteUnknown) }
         return url
+    }
+
+    /// A one-frame QuickTime movie whose container creation date is `creationDate`.
+    static func writeMovie(to url: URL, creationDate: Date) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let item = AVMutableMetadataItem()
+        item.identifier = .quickTimeMetadataCreationDate
+        item.value = ISO8601DateFormatter().string(from: creationDate) as NSString
+        writer.metadata = [item]
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        writer.startWriting()
+        writer.startSession(atSourceTime: .zero)
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer)
+        while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+        adaptor.append(buffer!, withPresentationTime: .zero)
+        input.markAsFinished()
+        await writer.finishWriting()
+        if writer.status != .completed { throw writer.error ?? CocoaError(.fileWriteUnknown) }
     }
 }

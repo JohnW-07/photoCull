@@ -161,7 +161,7 @@ struct DeleteResultView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Deleted \(result.deleted.count) photos (\(ReviewModel.sizeText(result.deleted)))").font(.headline)
+            Text(result.headline).font(.headline)
             if !result.failures.isEmpty {
                 Text("\(result.failures.count) files could not be deleted:").foregroundStyle(.red)
                 ScrollView {

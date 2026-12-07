@@ -66,4 +66,34 @@ struct CardScannerTests {
         #expect(shots.count == 2)
         #expect(shots.map(\.id) == ["101_FUJI/A", "102_FUJI/A"])
     }
+
+    @Test func scanVideosFindsMovAndMp4CaseInsensitive() throws {
+        let dcim = try Fixtures.tempDir().appendingPathComponent("DCIM")
+        let dir = dcim.appendingPathComponent("100X")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(count: 7).write(to: dir.appendingPathComponent("A.MOV"))
+        try Data(count: 5).write(to: dir.appendingPathComponent("b.mp4"))
+        try Data(count: 3).write(to: dir.appendingPathComponent("._C.MOV"))
+        try Fixtures.writeImage(to: dir.appendingPathComponent("D.JPG"))
+        let videos = try CardScanner.scanVideos(dcim: dcim)
+        #expect(videos.map(\.id) == ["100X/A.MOV", "100X/b.mp4"])
+        #expect(videos.map(\.byteSize) == [7, 5])
+        #expect(try CardScanner.scan(dcim: dcim).map(\.id) == ["100X/D"])
+    }
+
+    @Test func videoDateIsCardWallClockNotContainerUTC() async throws {   // review #5
+        let url = try Fixtures.tempDir().appendingPathComponent("clip.mov")
+        try await Fixtures.writeMovie(to: url, creationDate: Date(timeIntervalSince1970: 1_767_312_000))  // 2026-01-02 00:00Z
+        let mtime = Date(timeIntervalSince1970: 1_767_400_000)
+        try FileManager.default.setAttributes([.modificationDate: mtime], ofItemAtPath: url.path)
+        #expect(await VideoDate.load(url) == mtime)
+    }
+
+    @Test func videoDateFallsBackToMtime() async throws {
+        let url = try Fixtures.tempDir().appendingPathComponent("x.mov")
+        try Data(count: 10).write(to: url)
+        let mtime = Date(timeIntervalSince1970: 1_767_312_000)   // 2026-01-02 00:00 UTC
+        try FileManager.default.setAttributes([.modificationDate: mtime], ofItemAtPath: url.path)
+        #expect(await VideoDate.load(url) == mtime)
+    }
 }

@@ -5,7 +5,7 @@ private let fallbackMaxPixel = 3024                // display width when the scr
 /// The locked-card banner and the review header's note.
 let lockedCardText = "Card is locked — you can mark, not delete"
 
-/// Card-open helpers, split out of AppModel.swift.
+/// Card-open helpers, moved verbatim out of AppModel.swift to keep that file under 300 lines.
 extension AppModel {
     static func banners(card: CardVolume, shots: [Shot], restore: SessionRestore) -> [String] {
         let extensions = CardScanner.supportedExtensions.sorted().joined(separator: ", ")

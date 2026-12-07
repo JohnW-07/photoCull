@@ -23,7 +23,7 @@ struct DeleteCommitterTests {
         #expect(done.withLock { $0 } == [1, 2, 3])
     }
 
-    @Test func failureDoesNotAbortRest() throws {            // Review Focus 2
+    @Test func failureDoesNotAbortRest() throws {
         let dir = try Fixtures.tempDir()
         let locked = dir.appendingPathComponent("locked")
         let bad = try Fixtures.writeImage(to: locked.appendingPathComponent("X.JPG"))

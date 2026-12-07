@@ -38,6 +38,23 @@ struct StatsOverlay: View {
         row("Full-res", stats.hitRate.map(percent) ?? "—")
         row("Cache", "\(model.meter.window.capacity) photos")
         row("Keys", "\(stats.keystrokes)")
+        if let upload = model.transfer.progress { transferRows(upload) }
+    }
+
+    /// Send to PC: keepers sent, what's left, streams and speed.
+    @ViewBuilder private func transferRows(_ p: UploadProgress) -> some View {
+        row("↑ PC", "\(p.sentKeepers) / \(p.totalKeepers) sent")
+        ProgressView(value: Double(p.sentKeepers), total: Double(max(p.totalKeepers, 1))).tint(.cyan)
+        row("Left", p.isDone ? "done ✓" : leftText(p))
+        row("Streams", "\(p.streams) · " + (p.bytesPerSecond > 0 ? String(format: "%.1f MB/s", p.bytesPerSecond / 1e6) : "—"))
+        if !p.failedIDs.isEmpty { row("Failed", "\(p.failedIDs.count)") }
+        if p.pendingRemoteDeletes > 0 { row("PC deletes", "\(p.pendingRemoteDeletes) waiting") }
+    }
+
+    private func leftText(_ p: UploadProgress) -> String {
+        let size = ByteCountFormatter.string(fromByteCount: p.bytesLeft, countStyle: .file)
+        guard p.bytesPerSecond > 0 else { return size }
+        return size + " · ~" + minutesText(Double(p.bytesLeft) / p.bytesPerSecond / 60)
     }
 
     private func row(_ label: String, _ value: String) -> some View {

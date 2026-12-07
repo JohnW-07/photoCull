@@ -32,7 +32,7 @@ public struct SessionStore: Sendable {
     public init(directory: URL) { self.directory = directory }
 
     /// "/" and ":" become "_" so a path-style id (a volume without a UUID) is a valid file name; UUIDs are unchanged.
-    static func fileName(_ volumeUUID: String) -> String {
+    public static func fileName(_ volumeUUID: String) -> String {
         volumeUUID.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_") + ".json"
     }
 

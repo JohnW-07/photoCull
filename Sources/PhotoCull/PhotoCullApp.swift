@@ -17,13 +17,14 @@ struct PhotoCullApp: App {
     }
 
     @MainActor private static func launch() {
-        if let dcim = options.benchDCIM { return Bench.start(model: model, dcim: dcim, flips: options.flips) }
+        if let dcim = options.benchDCIM { return Bench.start(model: model, dcim: dcim, flips: options.flips, upload: options.isUploadBench) }
         model.pinnedVolume = options.cardVolume
         model.start()
     }
 }
 
-/// `--bench <dcim-path> [--flips N]` and `--card <volume-path>`; anything else is ignored.
+/// `--bench <dcim-path> [--flips N] [--upload]` and `--card <volume-path>`; anything else is ignored.
+/// `--upload` sends to the PC (Settings › PC) during the bench to measure flips under upload; without it the bench sends nothing.
 /// A present flag with no value yields "" (bench: no DCIM, exit 2; card: pinned to nothing).
 struct LaunchOptions {
     static let defaultFlips = 100
@@ -31,6 +32,7 @@ struct LaunchOptions {
     let benchDCIM: String?
     let flips: Int
     let cardVolume: String?
+    let isUploadBench: Bool
 
     init(_ arguments: [String]) {
         func value(after flag: String) -> String? {
@@ -40,6 +42,7 @@ struct LaunchOptions {
         benchDCIM = value(after: "--bench")
         flips = value(after: "--flips").flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil } ?? Self.defaultFlips
         cardVolume = value(after: "--card")
+        isUploadBench = arguments.contains("--upload")
     }
 }
 
@@ -51,12 +54,13 @@ struct RootView: View {
         VStack(spacing: 0) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .top) { BannerStack(banners: model.banners) }
+                .overlay(alignment: .top) { BannerStack(banners: model.banners + model.transfer.banners) }
                 .overlay {
-                    if let toast = model.compare.toast ?? model.meter.edgeToast { ToastView(text: toast).transition(.opacity) }
+                    if let toast = model.compare.toast ?? model.meter.edgeToast ?? model.transfer.toast { ToastView(text: toast).transition(.opacity) }
                 }
                 .animation(.easeInOut(duration: 0.2), value: model.meter.edgeToast)
-            if let shot = model.state.current {
+                .animation(.easeInOut(duration: 0.2), value: model.transfer.toast)
+            if let shot = model.state.current, !model.library.isActive {
                 StatusBar(index: model.state.index, total: model.state.shots.count,
                           rejectCount: model.state.rejects.count, burst: model.burstPosition,
                           filename: shot.primary.lastPathComponent)
@@ -65,11 +69,14 @@ struct RootView: View {
                     emptyText: model.cards.isEmpty ? "Insert an SD card" : "Click a card to open")
         }
         .background(Color.black)
+        .modifier(SplashOverlay(progress: model.loading, onRetry: model.retryLoading, onBack: model.closeCard))
         .preferredColorScheme(.dark)
     }
 
     @ViewBuilder private var content: some View {
-        if model.card == nil, !model.cards.isEmpty {
+        if model.library.isActive {
+            LibraryView(model: model.library)
+        } else if model.card == nil, !model.cards.isEmpty {
             CardPickerView(cards: model.cards) { card in Task { await model.open(card) } }
         } else if model.card == nil {
             message("Insert an SD card")

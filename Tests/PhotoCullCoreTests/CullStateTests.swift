@@ -37,7 +37,7 @@ struct CullStateTests {
         #expect(s.rejects == ["a", "c"])
         #expect(s.undone().rejects == ["b"])
     }
-    @Test func removingCurrentMovesToNextSurvivor() {         // Review Focus 4
+    @Test func removingCurrentMovesToNextSurvivor() {
         let s = s0.jumped(to: "b").removing(["b", "c"])
         #expect(s.shots.map(\.id) == ["a", "d"] && s.current?.id == "d")
         #expect(!s.canUndo)

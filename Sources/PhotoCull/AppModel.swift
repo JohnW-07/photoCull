@@ -8,7 +8,7 @@ private let cacheWorkers = 1
 private let burstRecomputeBatch = 50               // dates per burst recompute
 private let repeatSettleDelay = Duration.milliseconds(150)
 private let settingsWindowID = "com_apple_SwiftUI_Settings_window"   // keys there never reach culling
-private let metadataYieldPoll = Duration.milliseconds(50)   // header reads wait for the display read
+private let metadataYieldPoll = Duration.milliseconds(50)   // Header reads wait for the display read
 
 /// Startup, card selection, navigation and image display for the single-window app.
 @MainActor @Observable
@@ -18,6 +18,7 @@ final class AppModel {
     private(set) var isScanning = false
     private(set) var state = CullState(shots: [])
     private(set) var banners: [String] = []
+    var loading: LoadProgress?              // the splash while a card opens; set only by AppModel+Loading
     var image: CGImage?                     // image … isFullImage: set only by AppModel+Display
     var imageID: Shot.ID?
     var failureText: String?
@@ -28,6 +29,8 @@ final class AppModel {
     let review = ReviewModel()
     let calibration = CalibrationModel()
     let meter = StatsModel()
+    let library: LibraryModel
+    let transfer = TransferModel()
 
     @ObservationIgnored private let store: SessionStore
     @ObservationIgnored private(set) var cache: PreviewCache?
@@ -48,6 +51,7 @@ final class AppModel {
     @ObservationIgnored private var settleTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored var isSaveDisabled = false      // --bench: the session loads but is never written
+    @ObservationIgnored var isTransferEnabled = true    // --bench without --upload: nothing is sent to the PC
     @ObservationIgnored var pinnedVolume: String?       // --card: the only volume ever listed or auto-opened
     @ObservationIgnored var onCacheEvent: ((Shot.ID) -> Void)?   // --bench: after each cache event
 
@@ -56,10 +60,12 @@ final class AppModel {
         do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
         catch { log.error("cannot create \(directory.path, privacy: .public): \(error, privacy: .public)") }
         store = SessionStore(directory: directory)
+        library = LibraryModel(directory: directory)
     }
 
     var screen: Screen {
-        card == nil ? .picker : review.isActive ? .review : compare.isActive ? .compare : zoom.isActive ? .zoom : .viewer
+        if library.isActive { return library.openedID == nil ? .library : .libraryPhoto }
+        return card == nil ? .picker : review.isActive ? .review : compare.isActive ? .compare : zoom.isActive ? .zoom : .viewer
     }
 
     // MARK: - Cards
@@ -81,6 +87,7 @@ final class AppModel {
         if let card, !cards.contains(where: { $0.id == card.id }), !isEjected {
             isEjected = true
             metadataTask?.cancel()
+            transfer.stop()
             banners.append("Card ejected — marks are saved; reinsert it to resume")
         }
         guard let mounted = cards.first(where: { !previous.contains($0.id) }), card == nil || isEjected else { return }
@@ -91,15 +98,17 @@ final class AppModel {
         reset()
         let token = generation
         self.card = card
+        loading = .card(name: card.name)
         isScanning = true
         let result = await Task.detached(priority: .userInitiated) { Result { try CardScanner.scan(dcim: card.dcim) } }.value
         await saveTask?.value   // load must see the last save (remount)
         guard token == generation else { return }
         isScanning = false
-        guard !isEjected else { return }   // ejected mid-scan: keep the eject banner
+        guard !isEjected else { loading = nil; return }   // ejected mid-scan: keep the eject banner
         switch result {
         case .failure(let error):
             log.error("scan failed: \(error, privacy: .public)")
+            failLoading(error)
             banners = ["Cannot read the card: \(error.localizedDescription) — check System Settings › "
                        + "Privacy & Security › Files and Folders"]
         case .success(let shots):
@@ -112,6 +121,7 @@ final class AppModel {
         let initial = CullState(shots: shots, rejects: restore.rejects)
         state = restore.lastShotID.map(initial.jumped(to:)) ?? initial
         banners = Self.banners(card: card, shots: shots, restore: restore)
+        scanFinished(photos: shots.count, restoredRejects: restore.rejects.count)
         let maxPixel = Self.screenMaxPixel()
         let window = meter.begin(maxImages: AdaptiveWindow.maxImages(physicalMemory: ProcessInfo.processInfo.physicalMemory,
                                                                      maxPixel: maxPixel))
@@ -122,11 +132,20 @@ final class AppModel {
             for await id in cache.events { self?.cacheDidUpdate(id); self?.onCacheEvent?(id) }
         }
         loadMetadata(shots, from: state.index, token: generation)
+        if isTransferEnabled {
+            transfer.begin(card: card, shots: shots, shouldPause: { [weak self] in await self?.isDisplayPending() ?? false })
+            transfer.update(state)
+        }
         show()
     }
 
+    /// Splash › back: leave the card that failed to open.
+    func closeCard() { reset() }
+
     private func reset() {
         generation += 1
+        loading = nil
+        transfer.stop()
         [eventsTask, metadataTask, settleTask].forEach { $0?.cancel() }
         (card, cache, isEjected, isRepeating, isScanning, isThumbnailPending) = (nil, nil, false, false, false, false)
         (state, dates, burstByID, banners) = (CullState(shots: []), [:], [:], [])
@@ -170,7 +189,9 @@ final class AppModel {
 
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
-            guard event.window?.identifier?.rawValue != settingsWindowID, let input = KeyInput(event) else { return event }
+            // Settings and panels (alerts, open panels) keep their keys: typing a look's name must not cull.
+            guard event.window?.identifier?.rawValue != settingsWindowID, !(event.window is NSPanel),
+                  let input = KeyInput(event) else { return event }
             let isHandled = MainActor.assumeIsolated { self?.handle(input) ?? false }
             return isHandled ? nil : event
         }
@@ -179,9 +200,16 @@ final class AppModel {
     func handle(_ input: KeyInput) -> Bool {
         guard input.isDown else {
             if input.key == .left || input.key == .right { settle() }
+            if KeyMap.command(for: input.key, on: screen) == .showOriginal { library.showOriginal(false) }
             return false
         }
-        guard !isEjected, !review.isBusy, let command = KeyMap.command(for: input.key, on: screen) else { return false }
+        if library.isActive { return handleLibrary(input) }
+        let command = KeyMap.command(for: input.key, on: screen)
+        if command == .openLibrary, !review.isBusy {     // before the eject guard: the SSD is often what replaced the card
+            if !input.isRepeat { flips.cancel(); library.open() }
+            return true
+        }
+        guard !isEjected, !review.isBusy, let command else { return false }
         let before = state.current?.id
         if !input.isRepeat { meter.pressed(index: state.index) }
         perform(command, isRepeat: input.isRepeat)
@@ -205,7 +233,8 @@ final class AppModel {
         case .close: zoom.close()
         case .openCompare: if !isRepeat { flips.cancel(); openCompare() }   // viewer hidden: no flip to measure
         case .openReview: if !isRepeat { flips.cancel(); openReview() }   // viewer hidden: no flip to measure
-        case .keepOnlySelection: break     // not bound on the viewer or zoom
+        case .keepOnlySelection, .showOriginal: break     // not bound on the viewer or zoom
+        case .openLibrary: break                          // handled in handle(), before the eject guard
         }
     }
 
@@ -228,6 +257,7 @@ final class AppModel {
         guard next != state else { return }
         state = next
         self.direction = direction
+        transfer.update(state)
         save()
         show()
     }

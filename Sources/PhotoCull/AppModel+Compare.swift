@@ -32,7 +32,8 @@ extension AppModel {
         case .keepOnlySelection: if !isRepeat { apply(state.keepingOnly(id, in: burst), direction: .forward) }
         case .undo: apply(undoneInBurst(burst, selection: id), direction: .forward)
         case .close: if !isRepeat { closeCompare() }
-        case .toggleZoom, .toggleInfo, .openCompare, .openReview, .toggleStats: break   // not bound on compare
+        case .toggleZoom, .toggleInfo, .openCompare, .openReview, .toggleStats, .openLibrary, .showOriginal:
+            break   // not bound on compare
         }
     }
 

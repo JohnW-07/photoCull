@@ -10,7 +10,7 @@ struct KeyMapTests {
         #expect(KeyMap.command(for: .character("k"), on: .viewer) == nil)
     }
     @Test func screenSpecific() {
-        #expect(KeyMap.command(for: .character("k"), on: .compare) == .keepOnlySelection)
+        #expect(KeyMap.command(for: .character("v"), on: .compare) == .keepOnlySelection)
         #expect(KeyMap.command(for: .character("s"), on: .viewer) == .toggleStats)
         #expect(KeyMap.command(for: .character("s"), on: .zoom) == nil)
         #expect(KeyMap.command(for: .escape, on: .zoom) == .close)
@@ -29,6 +29,26 @@ struct KeyMapTests {
     @Test func hintsMatchBindings() {     // the hint bar can never advertise a dead key
         let keys: [String: Key] = ["←": .left, "→": .right, "Space": .space, "Esc": .escape]
         for s in [Screen.viewer, .zoom, .compare, .review] {
+            for h in KeyMap.hints(for: s) {
+                let key = keys[h.key] ?? .character(Character(h.key.lowercased()))
+                #expect(KeyMap.command(for: key, on: s) != nil, "\(s) hint \(h.key)")
+            }
+        }
+    }
+    @Test func libraryKeys() {
+        #expect(KeyMap.command(for: .character("l"), on: .picker) == .openLibrary)
+        #expect(KeyMap.command(for: .character("L"), on: .viewer) == .openLibrary)
+        #expect(KeyMap.command(for: .escape, on: .library) == .close)
+        #expect(KeyMap.command(for: .space, on: .library) == .toggleZoom)
+        #expect(KeyMap.command(for: .character("x"), on: .library) == nil)       // no culling in the library
+        #expect(KeyMap.command(for: .right, on: .libraryPhoto) == .next)
+        #expect(KeyMap.command(for: .character("\\"), on: .libraryPhoto) == .showOriginal)
+        #expect(KeyMap.command(for: .escape, on: .libraryPhoto) == .close)
+    }
+    @Test func hintsForLibrary() {
+        let keys: [String: Key] = ["←": .left, "→": .right, "Space": .space, "Esc": .escape]
+        for s in [Screen.picker, .library, .libraryPhoto] {
+            #expect(!KeyMap.hints(for: s).isEmpty)
             for h in KeyMap.hints(for: s) {
                 let key = keys[h.key] ?? .character(Character(h.key.lowercased()))
                 #expect(KeyMap.command(for: key, on: s) != nil, "\(s) hint \(h.key)")

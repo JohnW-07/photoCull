@@ -51,9 +51,40 @@ struct SettingsView: View {
                 ForEach(model.calibration.lines, id: \.self) { Text($0).monospacedDigit() }
             }
             CacheSection(meter: model.meter, onReset: model.resetCacheWindow)
+            PCSection(transfer: model.transfer)
+            LibrarySettingsSection(library: model.library)
         }
         .formStyle(.grouped)
         .frame(width: 480)
+    }
+}
+
+/// Settings › Library: the PC (through Settings › PC's ssh host) or a folder on this Mac.
+struct LibrarySettingsSection: View {
+    let library: LibraryModel
+    @AppStorage("libraryOnPC") private var isOnPC = true
+    @AppStorage("libraryPCFolder") private var pcFolder = ""
+
+    var body: some View {
+        Section("Library") {
+            Text("The folder holding your dated photo folders. Recolored copies go in a "
+                 + "\(LibraryScanner.editSuffix) sibling of each folder.").foregroundStyle(.secondary)
+            Picker("Location", selection: $isOnPC) {
+                Text("PC").tag(true)
+                Text("This Mac").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: isOnPC) { library.locationChanged() }
+            if isOnPC {
+                TextField("Folder on PC", text: $pcFolder, prompt: Text(TransferModel.target().root))
+                    .onSubmit(library.locationChanged)
+                Text("Empty uses Settings › PC's folder. Tiles and previews are made on the PC; Return applies.")
+                    .foregroundStyle(.secondary)
+            } else {
+                LabeledContent("Folder", value: library.rootPath ?? "Not set")
+                Button("Choose…", action: library.chooseRoot)
+            }
+        }
     }
 }
 
@@ -74,5 +105,28 @@ struct CacheSection: View {
             Button("Reset to \(initial.capacity) photos", action: onReset).disabled(window == initial)
         }
         .monospacedDigit()
+    }
+}
+
+/// Settings › PC: where keepers are sent. Changes apply the next time a card opens.
+struct PCSection: View {
+    let transfer: TransferModel
+    @AppStorage("pcHost") private var host = defaultPCHost
+    @AppStorage("pcRoot") private var root = defaultPCRoot
+
+    var body: some View {
+        Section("PC") {
+            Text("Keepers and videos are sent to <folder>\\<card folder>\\<year>\\<date> over ssh while you cull. "
+                 + "Changes apply the next time a card opens.").foregroundStyle(.secondary)
+            TextField("ssh host", text: $host)
+            TextField("Folder", text: $root)
+            HStack {
+                Button("Test") { transfer.test(host: host, root: root) }
+                if let result = transfer.testResult { Text(result).foregroundStyle(.secondary).lineLimit(2) }
+            }
+            if let p = transfer.progress {
+                LabeledContent("Now", value: "\(p.streams) streams · " + String(format: "%.1f MB/s", p.bytesPerSecond / 1e6))
+            }
+        }
     }
 }

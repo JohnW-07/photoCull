@@ -26,7 +26,7 @@ extension AppModel {
         case .undo: apply(state.undone(), direction: .forward)
         case .close: closeReview()
         case .previous, .next, .toggleReject, .toggleZoom, .toggleInfo, .toggleStats, .openCompare, .keepOnlySelection,
-             .openReview:
+             .openReview, .openLibrary, .showOriginal:
             break   // not bound on review
         }
     }
@@ -78,7 +78,9 @@ extension AppModel {
         log.info("deleted \(deleted.count)/\(shots.count) shots; \(report.failed.count) files failed")
         guard token == review.generation else { return log.error("delete finished after the card was closed") }
         if !deleted.isEmpty { removeShots(Set(deleted.map(\.id))) }
-        review.finishDeleting(DeleteResult(deleted: deleted, failures: report.failed))
+        let pc = deleted.isEmpty ? nil : await transfer.committedDelete(Set(deleted.map(\.id)))
+        guard token == review.generation else { return log.error("delete finished after the card was closed") }
+        review.finishDeleting(DeleteResult(deleted: deleted, failures: report.failed, pcWaiting: pc?.waiting))
     }
 
     /// Removal saved as usual; bursts regrouped and the cache refocused on the new shots array.
